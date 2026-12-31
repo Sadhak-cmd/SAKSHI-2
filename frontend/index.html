@@ -70,7 +70,10 @@
       text-transform: uppercase;
     }
     .badge-synth { background: #fef08a; color: #713f12; }
-    .badge-stub { background: #fed7aa; color: #7c2d12; }
+    .badge-mode { background: #e0f2fe; color: #075985; }
+    .badge-mode.mode-real { background: #dcfce7; color: #166534; }
+    .badge-mode.mode-sim { background: #f3e8ff; color: #6b21a8; }
+    .badge-mode.mode-fixture { background: #fed7aa; color: #7c2d12; }
     main { max-width: 1240px; margin: 16px auto; padding: 0 16px 24px; display: grid; gap: 16px; }
     .top-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     @media (max-width: 900px) { .top-grid { grid-template-columns: 1fr; } }
@@ -179,6 +182,18 @@
       padding: 8px 16px 24px;
     }
     .fallback-msg { padding: 16px; color: var(--muted); font-size: 13px; }
+    .conflict-banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid #fcd34d;
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .conflict-banner.show { display: block; }
+    .empty-cell { color: var(--muted); font-style: italic; }
   </style>
 </head>
 <body>
@@ -190,13 +205,17 @@
     <div class="header-controls">
       <div id="claim-picker" class="btn-group"></div>
       <span class="badge badge-synth">SYNTHETIC DEMO</span>
-      <span class="badge badge-stub">STUB ANALYSIS</span>
+      <span id="data-mode-badge" class="badge badge-mode">Loading...</span>
     </div>
   </header>
 
   <main>
     <div class="card" style="padding: 12px 16px;">
       <p class="claim-meta" id="claim-banner">Loading claim...</p>
+    </div>
+
+    <div id="conflict-banner" class="conflict-banner" role="alert">
+      Witness and radar disagree. Needs officer review.
     </div>
 
     <div class="top-grid">
@@ -228,7 +247,6 @@
       <section class="card">
         <h2>
           <span>NDVI Greenness vs. History</span>
-          <span class="badge badge-stub">STUB</span>
         </h2>
         <div class="chart-wrap">
           <canvas id="ndvi-chart"></canvas>
@@ -236,7 +254,7 @@
         <div id="signal-box" class="signal-box">
           <p class="signal-title" id="signal-title">Loading analysis...</p>
           <p class="metrics" id="signal-metrics"></p>
-          <p class="metrics" id="signal-note">STUB analysis (analyse_parcel) — placeholder damage stats until the real damage test is wired in.</p>
+          <p class="metrics" id="signal-note">Difference-in-differences NDVI analysis (backend/analysis/damage.py) comparing this parcel against prior years and nearby control parcels.</p>
         </div>
       </section>
     </div>
@@ -260,11 +278,35 @@
       </table>
     </section>
 
+    <section class="card">
+      <h2>
+        <span>Attestations <span class="badge badge-synth">SYNTHETIC</span></span>
+        <span class="claim-meta" id="attestations-count">0 recorded</span>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:180px;">Name</th>
+            <th style="width:120px;">Relation</th>
+            <th style="width:100px;">Cultivated</th>
+            <th style="width:90px;">Flooded</th>
+            <th>Note</th>
+            <th style="width:170px;">Time</th>
+          </tr>
+        </thead>
+        <tbody id="attestations-body"></tbody>
+      </table>
+    </section>
+
     <div class="top-grid">
       <section class="card">
         <h2><span>Next Cheapest Evidence</span></h2>
         <div class="next-primary" id="next-primary"></div>
         <ul class="alt-list" id="next-alts"></ul>
+        <div style="margin-top: 12px;">
+          <button id="btn-attest-link" type="button">Create attestation link</button>
+          <div id="attest-link-box" class="notice"></div>
+        </div>
       </section>
 
       <section class="card">
@@ -284,7 +326,7 @@
   </main>
 
   <footer>
-    Decision support only. All people, parcels, and observations are SYNTHETIC, and damage values are STUB outputs (analyse_parcel). The authorised officer decides.
+    Decision support only. Farmers, parcels, and attestations are SYNTHETIC. Damage analysis uses backend/analysis/damage.py. The authorised officer decides.
   </footer>
 
   <script>
@@ -309,6 +351,7 @@
     let currentClaimId = null;
     let currentParcelId = null;
     let latestVersion = null;
+    let isRefreshing = false;
 
     function el(id) { return document.getElementById(id); }
 
@@ -322,6 +365,22 @@
       const box = el("action-notice");
       box.className = "notice";
       box.textContent = "";
+    }
+
+    function clearAttestLink() {
+      const box = el("attest-link-box");
+      box.className = "notice";
+      box.replaceChildren();
+    }
+
+    function setDataMode(mode) {
+      const badge = el("data-mode-badge");
+      if (!badge || !mode) return;
+      badge.textContent = mode;
+      badge.className = "badge badge-mode";
+      if (mode === "REAL SATELLITE DATA") badge.classList.add("mode-real");
+      else if (mode === "SIMULATED SCENARIO") badge.classList.add("mode-sim");
+      else if (mode === "FIXTURE DATA") badge.classList.add("mode-fixture");
     }
 
     async function apiJson(url, options) {
@@ -345,7 +404,10 @@
 
     function initMap() {
       if (typeof maplibregl === "undefined") {
-        el("map").innerHTML = "<p class='fallback-msg'>MapLibre library could not load (offline or blocked CDN).</p>";
+        const msg = document.createElement("p");
+        msg.className = "fallback-msg";
+        msg.textContent = "MapLibre library could not load (offline or blocked CDN).";
+        el("map").replaceChildren(msg);
         return;
       }
       const [w, s, e, n] = mapData.bounds;
@@ -472,7 +534,10 @@
         ndviChart = null;
       }
       if (typeof Chart === "undefined") {
-        canvas.parentElement.innerHTML = "<p class='fallback-msg'>Chart.js could not load (offline or blocked CDN).</p>";
+        const msg = document.createElement("p");
+        msg.className = "fallback-msg";
+        msg.textContent = "Chart.js could not load (offline or blocked CDN).";
+        canvas.parentElement.replaceChildren(msg);
         return;
       }
 
@@ -568,7 +633,75 @@
         `pre-flood NDVI = ${preNdvi} · flags: ${flags}`;
     }
 
+    function formatYesNo(value) {
+      if (value === true) return "Yes";
+      if (value === false) return "No";
+      return "—";
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "—";
+      const parsed = new Date(ts);
+      return Number.isNaN(parsed.getTime()) ? String(ts) : parsed.toLocaleString();
+    }
+
+    function renderConflictBanner(checklist) {
+      const row10 = (checklist.items || []).find((row) => row.id === 10);
+      const hasConflict = Boolean(row10 && row10.status !== "present");
+      const banner = el("conflict-banner");
+      banner.textContent = "Witness and radar disagree. Needs officer review.";
+      banner.classList.toggle("show", hasConflict);
+    }
+
+    function renderAttestations(attestations) {
+      const list = attestations || [];
+      el("attestations-count").textContent = `${list.length} recorded`;
+      const tbody = el("attestations-body");
+
+      if (!list.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.className = "empty-cell";
+        td.textContent = "No synthetic attestations recorded for this claim yet.";
+        tr.append(td);
+        tbody.replaceChildren(tr);
+        return;
+      }
+
+      tbody.replaceChildren(...list.map((entry) => {
+        // Deliberately omit geo coordinates and device ID from the officer table.
+        const payload = entry.payload || {};
+        const respondent = payload.respondent || {};
+        const answers = payload.answers || {};
+
+        const tr = document.createElement("tr");
+
+        const tdName = document.createElement("td");
+        tdName.textContent = respondent.name || "—";
+
+        const tdRelation = document.createElement("td");
+        tdRelation.textContent = respondent.relation || "—";
+
+        const tdCultivated = document.createElement("td");
+        tdCultivated.textContent = formatYesNo(answers.cultivated_by_claimant);
+
+        const tdFlooded = document.createElement("td");
+        tdFlooded.textContent = formatYesNo(answers.flooded);
+
+        const tdNote = document.createElement("td");
+        tdNote.textContent = answers.note ? answers.note : "—";
+
+        const tdTime = document.createElement("td");
+        tdTime.textContent = formatTime(payload.submitted_at || entry.created_at);
+
+        tr.append(tdName, tdRelation, tdCultivated, tdFlooded, tdNote, tdTime);
+        return tr;
+      }));
+    }
+
     function renderChecklist(checklist) {
+      renderConflictBanner(checklist);
       el("checklist-summary").textContent = checklist.summary;
       const tbody = el("checklist-body");
       tbody.replaceChildren(...checklist.items.map((row) => {
@@ -628,7 +761,7 @@
       latestVersion = latest.version;
       el("packet-info").textContent =
         `Latest packet: v${latest.version} · root ${latest.root_hex.slice(0, 16)}… · ` +
-        `total versions: ${packets.length} (demo key, STUB analysis)`;
+        `total versions: ${packets.length} (demo key)`;
       el("btn-pdf").disabled = false;
       el("btn-verify").disabled = false;
     }
@@ -637,10 +770,12 @@
       const detail = await apiJson(`/api/claims/${claimId}`);
       currentClaimId = detail.claim.id;
       currentParcelId = detail.claim.parcel_id;
+      setDataMode(detail.data_mode);
 
       el("claim-banner").textContent =
         `Claim ${detail.claim.id} · Parcel ${detail.parcel.properties.id} (${detail.parcel.properties.crop || "crop"}) · ` +
-        `${detail.claim.farmer_label} · Event: ${detail.event.name} (${detail.event.flood_date})`;
+        `${detail.claim.farmer_label} · Event: ${detail.event.name} (${detail.event.flood_date}) · ` +
+        `Data mode: ${detail.data_mode} (farmers and parcels are SYNTHETIC)`;
 
       for (const btn of el("claim-picker").querySelectorAll("button")) {
         btn.classList.toggle("active", btn.dataset.pid === currentParcelId);
@@ -650,12 +785,31 @@
       drawChart(detail.analysis.series);
       renderSignal(detail.analysis);
       renderChecklist(detail.checklist);
+      renderAttestations(detail.attestations);
       renderGapPlanner(detail.gap_planner);
       renderPackets(detail.packets);
     }
 
+    async function refreshOnFocus() {
+      if (!currentClaimId || isRefreshing) return;
+      const claimId = currentClaimId;
+      isRefreshing = true;
+      try {
+        const detail = await apiJson(`/api/claims/${claimId}`);
+        // Ignore stale responses if the officer switched claims mid-request.
+        if (currentClaimId !== claimId) return;
+        renderChecklist(detail.checklist);
+        renderAttestations(detail.attestations);
+      } catch (err) {
+        setNotice(`Could not refresh evidence: ${err.message}`, "err");
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
     async function selectParcel(pid) {
       clearNotice();
+      clearAttestLink();
       try {
         if (!claimMap[pid]) {
           const created = await apiJson("/api/claims", {
@@ -672,6 +826,7 @@
     }
 
     function wireActions() {
+      window.addEventListener("focus", refreshOnFocus);
       el("layer-before").onclick = () => switchLayer("before");
       el("layer-after").onclick = () => switchLayer("after");
       el("layer-flood").onclick = () => switchLayer("flood");
@@ -681,13 +836,35 @@
         }
       };
 
+      el("btn-attest-link").onclick = async () => {
+        if (!currentClaimId) return;
+        const box = el("attest-link-box");
+        try {
+          const link = await apiJson(`/api/claims/${currentClaimId}/attest-links`, { method: "POST" });
+          const fullUrl = new URL(link.url, window.location.origin).href;
+          const anchor = document.createElement("a");
+          anchor.href = fullUrl;
+          anchor.target = "_blank";
+          anchor.rel = "noopener";
+          anchor.textContent = fullUrl;
+          box.className = "notice show ok";
+          box.replaceChildren(
+            document.createTextNode("One-time attestation link (SYNTHETIC): "),
+            anchor
+          );
+        } catch (err) {
+          box.className = "notice show err";
+          box.textContent = `Could not create attestation link: ${err.message}`;
+        }
+      };
+
       el("btn-packet").onclick = async () => {
         if (!currentClaimId) return;
         try {
           const pkt = await apiJson(`/api/claims/${currentClaimId}/packet`, { method: "POST" });
           await loadClaimDetail(currentClaimId);
           setNotice(
-            `Generated packet v${pkt.version} (root ${pkt.root_hex.slice(0, 16)}…, STUB analysis).`,
+            `Generated packet v${pkt.version} (root ${pkt.root_hex.slice(0, 16)}…).`,
             "ok"
           );
         } catch (err) {
@@ -711,6 +888,7 @@
       try {
         const [m, claims] = await Promise.all([apiJson("/api/map"), apiJson("/api/claims")]);
         mapData = m;
+        setDataMode(mapData.data_mode);
         for (const c of claims) {
           if (!claimMap[c.parcel_id]) claimMap[c.parcel_id] = c.id;
         }

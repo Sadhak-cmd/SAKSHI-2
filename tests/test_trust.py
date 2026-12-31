@@ -59,20 +59,24 @@ def test_packet_verify_versioning_and_tamper(client):
     assert p1["version"] == 1
     assert p1["supersedes"] is None
     assert len(p1["root_hex"]) == 64
-    assert "STUB" in p1["analysis_mode"]
+    assert p1["data_mode"] == "FIXTURE DATA"
+    assert "STUB" not in p1["analysis_mode"]
 
     v1 = client.get(f"/api/verify/{cid}/1").json()
     assert v1["ok"] is True
     assert v1["bad_items"] == []
     assert v1["root_matches"] is True
     assert v1["signature_ok"] is True
+    assert v1["data_mode"] == "FIXTURE DATA"
 
-    # Confirm the stored packet includes the STUB flag/label on analysis_stub.
+    # Confirm the stored packet uses 'analysis', records data_mode, and has no STUB label.
     stored = db.get_packet(cid, 1)
-    analysis_item = next(i for i in stored["items"] if i["id"] == "analysis_stub")
-    assert "STUB" in analysis_item["reason"]
-    assert "STUB" in analysis_item["source"]
-    assert "STUB" in analysis_item["data"]["analysis_mode"]
+    analysis_item = next(i for i in stored["items"] if i["id"] == "analysis")
+    assert analysis_item["data"]["data_mode"] == "FIXTURE DATA"
+    assert "damage.py" in analysis_item["source"]
+    assert "STUB" not in analysis_item["reason"]
+    assert "STUB" not in analysis_item["source"]
+    assert "STUB" not in analysis_item["data"]["analysis_mode"]
 
     # Generating v2 supersedes v1 without overwriting it.
     p2 = client.post(f"/api/claims/{cid}/packet").json()
@@ -84,16 +88,16 @@ def test_packet_verify_versioning_and_tamper(client):
     # Tamper v1: v1 must fail naming the edited item while v2 stays intact.
     tampered = client.post(f"/api/dev/tamper/{cid}").json()
     assert tampered["tampered"] is True
-    assert tampered["item_id"] == "analysis_stub"
+    assert tampered["item_id"] == "analysis"
 
     v1_after = client.get(f"/api/verify/{cid}/1").json()
     assert v1_after["ok"] is False
     assert v1_after["root_matches"] is False
-    assert "analysis_stub" in v1_after["bad_items"]
+    assert "analysis" in v1_after["bad_items"]
     assert client.get(f"/api/verify/{cid}/2").json()["ok"] is True
 
 
-def test_pdf_is_single_page_and_shows_stub_and_qr_url(client):
+def test_pdf_is_single_page_and_shows_data_mode_and_qr_url(client):
     claim = client.post("/api/claims", json={"parcel_id": "P1"}).json()
     cid = claim["id"]
     pkt = client.post(f"/api/claims/{cid}/packet").json()
@@ -108,7 +112,8 @@ def test_pdf_is_single_page_and_shows_stub_and_qr_url(client):
 
     text = _extract_pdf_text(pdf_bytes)
     assert "SYNTHETIC DEMO" in text
-    assert "STUB" in text
+    assert "FIXTURE DATA" in text
+    assert "STUB" not in text
     assert "At least 2 independent attestations" in text
     assert "Packet version: v1" in text
     assert pkt["root_hex"][:16] in text
@@ -116,6 +121,30 @@ def test_pdf_is_single_page_and_shows_stub_and_qr_url(client):
     assert f"verify.html?claim={cid}&version=1" in text
     assert "This packet is decision support." in text
     assert "The authorised officer decides." in text
+
+
+def test_legacy_analysis_stub_packet_remains_readable(client):
+    claim = client.post("/api/claims", json={"parcel_id": "P1"}).json()
+    cid = claim["id"]
+    client.post(f"/api/claims/{cid}/packet")
+
+    stored = db.get_packet(cid, 1)
+    for item in stored["items"]:
+        if item["id"] == "analysis":
+            item["id"] = "analysis_stub"
+            item["data"].pop("data_mode", None)
+        if item["id"] == "event_info":
+            item["data"].pop("data_mode", None)
+    db.update_packet_items(cid, 1, stored["items"])
+
+    resp = client.get(f"/api/claims/{cid}/packet.pdf?version=1")
+    assert resp.status_code == 200
+    text = _extract_pdf_text(resp.content)
+    assert "FIXTURE DATA" in text
+    assert "STUB" not in text
+
+    verify_resp = client.get(f"/api/verify/{cid}/1").json()
+    assert verify_resp["data_mode"] == "FIXTURE DATA"
 
 
 def test_pdf_wraps_long_label_and_reason_without_truncation(client):

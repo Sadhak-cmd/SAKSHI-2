@@ -28,6 +28,7 @@ from backend.packet import create_packet, make_pdf, tamper_packet, verify_packet
 from backend.scoring import (
     build_analysis_context,
     checklist,
+    data_mode_label,
     evaluate_checklist,
     next_evidence,
     plan_gaps,
@@ -132,6 +133,7 @@ def api_get_claim(claim_id: str):
         "checklist": result,
         "gap_planner": plan_gaps(result),
         "packets": get_packets(claim_id),
+        "data_mode": data_mode_label(DATA),
     }
 
 
@@ -216,6 +218,7 @@ def api_map():
         "parcels": geojson,
         "bounds": load_json("event.json")["bounds"],
         "images": {name: f"/data-images/{name}.png" for name in ("before", "after", "flood")},
+        "data_mode": data_mode_label(DATA),
     }
 
 

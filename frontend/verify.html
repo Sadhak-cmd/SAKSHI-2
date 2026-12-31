@@ -47,7 +47,10 @@
       letter-spacing: 0.04em;
     }
     .badge-synth { background: #fef08a; color: #713f12; }
-    .badge-stub { background: #fed7aa; color: #7c2d12; }
+    .badge-mode { background: #e0f2fe; color: #075985; }
+    .badge-mode.mode-real { background: #dcfce7; color: #166534; }
+    .badge-mode.mode-sim { background: #f3e8ff; color: #6b21a8; }
+    .badge-mode.mode-fixture { background: #fed7aa; color: #7c2d12; }
     main { max-width: 720px; margin: 28px auto; padding: 0 16px; }
     .card {
       background: var(--card);
@@ -95,7 +98,7 @@
     <h1>SAKSHI — Packet Verification</h1>
     <div>
       <span class="badge badge-synth">SYNTHETIC DEMO</span>
-      <span class="badge badge-stub">STUB ANALYSIS</span>
+      <span id="data-mode-badge" class="badge badge-mode" style="display:none;"></span>
     </div>
   </header>
 
@@ -113,7 +116,7 @@
       </div>
     </div>
     <footer>
-      Decision support only. All data is SYNTHETIC and analysis uses STUB values (analyse_parcel). The authorised officer decides.
+      Decision support only. Farmers, parcels, and attestations are SYNTHETIC. Damage analysis uses backend/analysis/damage.py. The authorised officer decides.
     </footer>
   </main>
 
@@ -127,6 +130,17 @@
     const badWrap = document.getElementById("bad-wrap");
     const badList = document.getElementById("bad-list");
     const pdfLink = document.getElementById("pdf-link");
+    const dataModeBadge = document.getElementById("data-mode-badge");
+
+    function setDataMode(mode) {
+      if (!mode) return;
+      dataModeBadge.textContent = mode;
+      dataModeBadge.className = "badge badge-mode";
+      if (mode === "REAL SATELLITE DATA") dataModeBadge.classList.add("mode-real");
+      else if (mode === "SIMULATED SCENARIO") dataModeBadge.classList.add("mode-sim");
+      else if (mode === "FIXTURE DATA") dataModeBadge.classList.add("mode-fixture");
+      dataModeBadge.style.display = "inline-block";
+    }
 
     function addRow(label, value) {
       const dt = document.createElement("dt");
@@ -174,14 +188,17 @@
           }
         }
 
+        setDataMode(data.data_mode);
         addRow("Claim ID", data.claim_id);
         addRow("Packet version", `v${data.version}${data.supersedes ? ` (supersedes v${data.supersedes})` : " (initial version)"}`);
+        addRow("Data mode", data.data_mode || "UNKNOWN DATA MODE");
+        addRow("Synthetic note", "Farmers, parcels, and attestations are SYNTHETIC.");
         addRow("Merkle root matches", data.root_matches ? "Yes" : "No");
         addRow("Issuer signature valid", data.signature_ok ? "Yes" : "No");
         addRow("Root hash (first 16)", data.root_hex.slice(0, 16));
         addRow("Full root hash", data.root_hex);
         addRow("Signature note", "demo key, synthetic official");
-        addRow("Analysis mode", "STUB analysis (analyse_parcel)");
+        addRow("Analysis mode", data.analysis_mode || "damage_analysis (backend/analysis/damage.py)");
 
         pdfLink.href = `/api/claims/${encodeURIComponent(claimId)}/packet.pdf?version=${encodeURIComponent(version)}`;
         pdfLink.style.display = "inline-block";

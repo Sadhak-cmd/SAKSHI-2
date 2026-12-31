@@ -65,12 +65,14 @@ def test_officer_and_verify_pages_served(client):
     assert home.status_code == 200
     html = home.text
     assert "SYNTHETIC DEMO" in html
-    assert "STUB ANALYSIS" in html
+    assert "data-mode-badge" in html
+    assert "STUB" not in html
     assert "maplibre-gl@4.7.1" in html
     assert "chart.js@4.4.4" in html
     assert "/api/map" in html
     assert "/api/claims" in html
-    assert "Create attestation link" not in html
+    assert "Create attestation link" in html
+    assert "/attest-links" in html
     assert "Add statement" not in html
 
     verify = client.get("/verify.html")
@@ -78,6 +80,7 @@ def test_officer_and_verify_pages_served(client):
     vhtml = verify.text
     assert "/api/verify/" in vhtml
     assert "SYNTHETIC DEMO" in vhtml
-    assert "STUB ANALYSIS" in vhtml
+    assert "data-mode-badge" in vhtml
+    assert "STUB" not in vhtml
     assert "Packet verified, no edits" in vhtml
     assert "Mismatch" in vhtml

@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date, timedelta
 
 import pandas as pd
@@ -166,8 +167,20 @@ def build_series(pid, data, ndvi_df=None, flood=None):
     }
 
 
+def data_mode_label(data_dir) -> str:
+    """Map the active data folder name to a plain-language data mode label."""
+    name = os.path.basename(os.path.normpath(str(data_dir)))
+    if name == "data_fixture":
+        return "FIXTURE DATA"
+    if name == "data":
+        return "REAL SATELLITE DATA"
+    if name.startswith("data_sim"):
+        return "SIMULATED SCENARIO"
+    return f"DATA ({name})"
+
+
 def build_analysis_context(pid, data):
-    """Combine stub analyse_parcel output with data values needed by the 10-item checklist."""
+    """Combine analyse_parcel output with data values needed by the 10-item checklist."""
     analysis = dict(analyse_parcel(pid, data))
     with open(f"{data}/event.json") as f:
         event = json.load(f)
@@ -237,7 +250,7 @@ def evaluate_checklist(analysis, attestations=None, claim=None):
     if analysis.get("in_harvest_window"):
         items.append(_check_row(4, "Timing consistent", "uncertain", "Post-flood window overlaps the local harvest window"))
     elif pre_d is None:
-        items.append(_check_row(4, "Timing consistent", "uncertain", "Pre-flood control difference is not available yet from stub analysis"))
+        items.append(_check_row(4, "Timing consistent", "uncertain", "Pre-flood control difference is not available"))
     elif abs(pre_d) <= config.TIMING_TOL:
         items.append(_check_row(4, "Timing consistent", "present", f"Pre-flood difference ({pre_d:+.2f}) is within +/- {config.TIMING_TOL:.2f}"))
     else:

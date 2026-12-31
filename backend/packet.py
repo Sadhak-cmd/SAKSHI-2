@@ -9,9 +9,11 @@ from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
 
 from backend.db import get_claim, get_packet, get_packets, save_packet, update_packet_items
-from backend.scoring import plan_gaps
+from backend.scoring import data_mode_label, plan_gaps
 from backend.trust.hashing import canon, leaf_hash, merkle_root
 from backend.trust.signing import sign, verify
+
+ANALYSIS_MODE = "damage_analysis (backend/analysis/damage.py)"
 
 CLOSING_LINE = (
     "This packet is decision support. It does not establish legal ownership "
@@ -23,8 +25,35 @@ def _strip_hash(item: dict) -> dict:
     return {k: v for k, v in item.items() if k != "hash_hex"}
 
 
+def _find_analysis_item(items: list[dict]):
+    """Read new 'analysis' packets while keeping legacy 'analysis_stub' packets readable."""
+    for item_id in ("analysis", "analysis_stub"):
+        found = next((i for i in items if i["id"] == item_id), None)
+        if found is not None:
+            return found
+    return None
+
+
+def _packet_data_mode(packet: dict) -> str:
+    """Read data_mode from a stored packet, or derive it from stored source paths."""
+    by_id = {item["id"]: item for item in packet["items"]}
+    analysis_item = _find_analysis_item(packet["items"])
+    if analysis_item and analysis_item.get("data", {}).get("data_mode"):
+        return analysis_item["data"]["data_mode"]
+    event_item = by_id.get("event_info")
+    if event_item and event_item.get("data", {}).get("data_mode"):
+        return event_item["data"]["data_mode"]
+    for item_id in ("event_info", "parcel_info", "flood_stats"):
+        src = (by_id.get(item_id) or {}).get("source", "")
+        if "/" in src:
+            folder = src.split(" ", 1)[0].rsplit("/", 1)[0]
+            return data_mode_label(folder)
+    return "UNKNOWN DATA MODE"
+
+
 def build_evidence_items(claim, parcel, event, analysis, attestations, checklist_result, data_dir):
     """Build deterministic evidence items (each with id, type, status, reason, data, source, limits)."""
+    data_mode = data_mode_label(data_dir)
     items = [
         {
             "id": "parcel_info",
@@ -44,18 +73,20 @@ def build_evidence_items(claim, parcel, event, analysis, attestations, checklist
                 "name": event["name"],
                 "flood_date": event["flood_date"],
                 "harvest_window_mmdd": event["harvest_window_mmdd"],
+                "data_mode": data_mode,
                 "synthetic_note": event.get("synthetic_note", "SYNTHETIC"),
             },
             "source": f"{data_dir}/event.json (SYNTHETIC)",
             "limits": "Single flood event; thresholds tuned for this prototype only.",
         },
         {
-            "id": "analysis_stub",
+            "id": "analysis",
             "type": "analysis",
             "status": analysis["signal"],
-            "reason": "STUB analysis (analyse_parcel) — placeholder damage stats until real test is ready",
+            "reason": "Satellite NDVI difference-in-differences analysis (backend/analysis/damage.py)",
             "data": {
-                "analysis_mode": "STUB analysis (analyse_parcel)",
+                "analysis_mode": ANALYSIS_MODE,
+                "data_mode": data_mode,
                 "signal": analysis["signal"],
                 "D": analysis["D"],
                 "ci_low": analysis["ci_low"],
@@ -65,8 +96,8 @@ def build_evidence_items(claim, parcel, event, analysis, attestations, checklist
                 "pre_ndvi": analysis.get("pre_ndvi"),
                 "in_harvest_window": analysis.get("in_harvest_window"),
             },
-            "source": "STUB analysis (analyse_parcel in backend/analysis_stub.py)",
-            "limits": "STUB values only; pure_pixels read from flood_stats.csv.",
+            "source": "backend/analysis/damage.py (analyse_parcel)",
+            "limits": "Satellite-derived estimate; affected by cloud cover, mixed pixels, and harvest timing.",
         },
         {
             "id": "flood_stats",
@@ -127,7 +158,8 @@ def create_packet(claim, parcel, event, analysis, attestations, checklist_result
 
     saved = save_packet(claim["id"], root_hex, signature_hex, json.dumps(stored_items), created_at)
     saved["items_count"] = len(stored_items)
-    saved["analysis_mode"] = "STUB analysis (analyse_parcel)"
+    saved["analysis_mode"] = ANALYSIS_MODE
+    saved["data_mode"] = data_mode_label(data_dir)
     return saved
 
 
@@ -151,6 +183,7 @@ def verify_packet(claim_id: str, version: int):
     signature_ok = verify("issuer", bytes.fromhex(packet["root_hex"]), packet["signature_hex"])
     ok = (not bad_items) and root_matches and signature_ok
 
+    analysis_item = _find_analysis_item(packet["items"])
     return {
         "ok": ok,
         "bad_items": bad_items,
@@ -160,6 +193,8 @@ def verify_packet(claim_id: str, version: int):
         "version": version,
         "root_hex": packet["root_hex"],
         "supersedes": packet["supersedes"],
+        "data_mode": _packet_data_mode(packet),
+        "analysis_mode": (analysis_item or {}).get("data", {}).get("analysis_mode", ANALYSIS_MODE),
     }
 
 
@@ -170,7 +205,7 @@ def tamper_packet(claim_id: str, version: int = 1):
         return None
 
     items = packet["items"]
-    target = next((i for i in items if i["id"] == "analysis_stub"), items[0])
+    target = _find_analysis_item(items) or items[0]
     if "D" in target.get("data", {}):
         target["data"]["D"] = round(float(target["data"]["D"]) + 0.5, 2)
     else:
@@ -202,7 +237,7 @@ def _qr_image_reader(url: str) -> ImageReader:
 
 
 def make_pdf(claim_id: str, version: int | None = None) -> bytes:
-    """Render one A4 PDF packet with checklist, uncertainty list, STUB note, and QR code."""
+    """Render one A4 PDF packet with checklist, uncertainty list, data mode, and QR code."""
     claim = get_claim(claim_id)
     if not claim:
         raise FileNotFoundError(f"Claim not found: {claim_id}")
@@ -220,7 +255,9 @@ def make_pdf(claim_id: str, version: int | None = None) -> bytes:
     by_id = {item["id"]: item for item in packet["items"]}
     parcel_props = by_id["parcel_info"]["data"]
     event_data = by_id["event_info"]["data"]
-    analysis_data = by_id["analysis_stub"]["data"]
+    analysis_item = _find_analysis_item(packet["items"])
+    analysis_data = analysis_item["data"]
+    data_mode = _packet_data_mode(packet)
     checklist_items = [
         item["data"]
         for item in sorted(
@@ -253,7 +290,11 @@ def make_pdf(claim_id: str, version: int | None = None) -> bytes:
     y -= 14
 
     pdf.setFont("Helvetica-Bold", 8.5)
-    pdf.drawString(margin, y, "STUB NOTICE: Using STUB analysis (analyse_parcel) — fake damage stats for prototype.")
+    pdf.drawString(
+        margin,
+        y,
+        f"DATA MODE: {data_mode}   |   Farmers, parcels, and attestations are SYNTHETIC.",
+    )
     y -= 18
 
     # Claim, parcel, farmer, flood date
@@ -262,7 +303,7 @@ def make_pdf(claim_id: str, version: int | None = None) -> bytes:
     y -= 13
     pdf.drawString(margin, y, f"Farmer: {claim['farmer_label']}   |   Flood date: {event_data['flood_date']}")
     y -= 13
-    pdf.drawString(margin, y, f"Event: {event_data['name']}   |   Signal (STUB): {analysis_data['signal']}")
+    pdf.drawString(margin, y, f"Event: {event_data['name']}   |   Signal: {analysis_data['signal']}")
     y -= 18
 
     # Summary line
