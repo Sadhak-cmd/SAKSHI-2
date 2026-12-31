@@ -945,7 +945,7 @@
         }));
         initMap();
         if (claimParcels.length) {
-          await selectParcel(claimParcels[0].properties.id);
+          await selectParcel(new URLSearchParams(location.search).get("parcel") || claimParcels[0].properties.id);
         }
       } catch (err) {
         el("claim-banner").textContent = `Startup error: ${err.message}`;
@@ -1002,6 +1002,10 @@
   farmer.target = "_blank";
   farmer.onclick = () => { farmer.href = "/farmer.html?claim=" + currentClaimId; };
   document.getElementById("tabs").append(farmer);
+  const dash = document.createElement("a");
+  dash.textContent = "All claims";
+  dash.href = "/dashboard.html";
+  document.getElementById("tabs").prepend(dash);
 </script>
 </body>
 </html>
