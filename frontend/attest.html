@@ -408,3 +408,16 @@
   </script>
 </body>
 </html>
+
+<script>
+  (async () => {
+    const token = new URLSearchParams(location.search).get("token");
+    const res = await fetch("/api/attest-links/" + encodeURIComponent(token));
+    if (!res.ok || (await res.json()).role !== "official") return;
+    const banner = document.createElement("h2");
+    banner.textContent = "Village official countersignature (SYNTHETIC)";
+    banner.style.cssText = "background:#1e3a8a;color:#fff;padding:14px;margin:0;text-align:center";
+    document.body.prepend(banner);
+    document.getElementById("relation").closest(".field").hidden = true;
+  })();
+</script>
