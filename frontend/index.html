@@ -277,7 +277,6 @@
           <button id="btn-packet" class="primary" type="button">Generate packet</button>
           <button id="btn-pdf" type="button" disabled>Open PDF</button>
           <button id="btn-verify" type="button" disabled>Verify</button>
-          <button id="btn-tamper" class="danger" type="button" disabled>(dev) Tamper v1</button>
         </div>
         <div id="action-notice" class="notice"></div>
       </section>
@@ -623,7 +622,6 @@
         el("packet-info").textContent = "No packet generated for this claim yet.";
         el("btn-pdf").disabled = true;
         el("btn-verify").disabled = true;
-        el("btn-tamper").disabled = true;
         return;
       }
       const latest = packets[packets.length - 1];
@@ -633,7 +631,6 @@
         `total versions: ${packets.length} (demo key, STUB analysis)`;
       el("btn-pdf").disabled = false;
       el("btn-verify").disabled = false;
-      el("btn-tamper").disabled = false;
     }
 
     async function loadClaimDetail(claimId) {
@@ -706,19 +703,6 @@
       el("btn-verify").onclick = () => {
         if (!currentClaimId || !latestVersion) return;
         window.open(`/verify.html?claim=${encodeURIComponent(currentClaimId)}&version=${latestVersion}`, "_blank", "noopener");
-      };
-
-      el("btn-tamper").onclick = async () => {
-        if (!currentClaimId || !latestVersion) return;
-        try {
-          const res = await apiJson(`/api/dev/tamper/${currentClaimId}?version=1`, { method: "POST" });
-          setNotice(
-            `Demo tamper applied to v${res.version}, item "${res.item_id}". Open Verify to confirm detection.`,
-            "warn"
-          );
-        } catch (err) {
-          setNotice(`Tamper failed: ${err.message}`, "err");
-        }
       };
     }
 
