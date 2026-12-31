@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,7 +71,7 @@ def test_officer_and_verify_pages_served(client):
     assert "chart.js@4.4.4" in html
     assert "/api/map" in html
     assert "/api/claims" in html
-    assert "Create attestation link" in html
+    assert "Create neighbour link" in html
     assert "/attest-links" in html
     assert "Add statement" not in html
 
