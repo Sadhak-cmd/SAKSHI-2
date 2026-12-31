@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAKSHI - My claim</title>
+<body style="font-family:sans-serif; max-width:480px; margin:20px auto; padding:0 16px">
+<h2>My claim</h2>
+<p><small>SYNTHETIC DEMO. No login. An officer decides the claim.</small></p>
+<p id="info">Loading...</p>
+<h3>Received</h3><ul id="done"></ul>
+<h3>You can help with</h3><ul id="you"></ul>
+<h3>Being checked by others</h3><ul id="others"></ul>
+<script>
+const id = new URLSearchParams(location.search).get("claim") || "CLM-0001";
+const el = (x) => document.getElementById(x);
+fetch("/api/claims/" + encodeURIComponent(id)).then(async (res) => {
+  if (!res.ok) { el("info").textContent = "Claim not found: " + id; return; }
+  const d = await res.json();
+  el("info").textContent = d.claim.id + " | " + d.claim.farmer_label + " | " + d.data_mode;
+  for (const row of d.checklist.items) {
+    const li = document.createElement("li");
+    li.textContent = row.label;
+    const list = row.status === "present" ? "done" : [5, 6, 7].includes(row.id) ? "you" : "others";
+    el(list).append(li);
+  }
+});
+</script>

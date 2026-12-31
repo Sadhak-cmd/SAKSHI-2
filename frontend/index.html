@@ -195,6 +195,11 @@
     .conflict-banner.show { display: block; }
     .empty-cell { color: var(--muted); font-style: italic; }
   </style>
+<style>
+  section.card:has(#next-primary) { text-align: center; }
+  section.card:has(#next-primary) h2 { justify-content: center; }
+  #next-alts { list-style-position: inside; padding-left: 0; }
+</style>
 </head>
 <body>
   <header>
@@ -800,7 +805,7 @@
         const detail = await apiJson(`/api/claims/${claimId}`);
         // Ignore stale responses if the officer switched claims mid-request.
         if (currentClaimId !== claimId) return;
-        renderChecklist(detail.checklist);
+        renderChecklist(detail.checklist); renderGapPlanner(detail.gap_planner);
         renderAttestations(detail.attestations);
       } catch (err) {
         setNotice(`Could not refresh evidence: ${err.message}`, "err");
@@ -946,5 +951,53 @@
 
     boot();
   </script>
+
+<style>
+  #tabs { display: flex; gap: 8px; max-width: 1240px; margin: 12px auto 0; padding: 0 16px; flex-wrap: wrap; }
+  #tabs a { padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 8px; text-decoration: none; color: inherit; }
+  #tabs a.on { background: #1e3a8a; color: #fff; }
+</style>
+<script>
+  const pages = {
+    overview: ["map", "ndvi-chart"],
+    checklist: ["checklist-body", "next-primary"],
+    witnesses: ["attestations-body", "next-primary"],
+    packet: ["packet-info"]
+  };
+  const nav = document.createElement("nav");
+  nav.id = "tabs";
+  for (const name in pages) {
+    const a = document.createElement("a");
+    a.href = "#" + name;
+    a.textContent = name[0].toUpperCase() + name.slice(1);
+    nav.append(a);
+  }
+  document.querySelector("main").before(nav);
+  const cards = [...document.querySelectorAll("main section.card")];
+  const owned = cards.map((c) => Object.values(pages).flat().filter((id) => c.querySelector("#" + id)));
+  function show() {
+    const name = pages[location.hash.slice(1)] ? location.hash.slice(1) : "overview";
+    cards.forEach((c, i) => { c.style.display = owned[i].some((id) => pages[name].includes(id)) ? "" : "none"; });
+    document.querySelectorAll("main .top-grid").forEach((g) => {
+      g.style.display = [...g.children].some((c) => c.style.display !== "none") ? "" : "none";
+    });
+    for (const a of nav.children) a.classList.toggle("on", a.hash === "#" + name);
+    window.dispatchEvent(new Event("resize"));
+  }
+  window.addEventListener("hashchange", show);
+  show();
+</script>
+<style>
+  section.card:has(#next-primary) { grid-column: 1 / -1; justify-self: center; width: 100%; max-width: 760px; text-align: center; }
+  section.card:has(#next-primary) h2 { justify-content: center; }
+</style>
+<script>
+  const farmer = document.createElement("a");
+  farmer.textContent = "Farmer page";
+  farmer.href = "/farmer.html";
+  farmer.target = "_blank";
+  farmer.onclick = () => { farmer.href = "/farmer.html?claim=" + currentClaimId; };
+  document.getElementById("tabs").append(farmer);
+</script>
 </body>
 </html>
