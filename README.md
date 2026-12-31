@@ -172,3 +172,24 @@ Copernicus Sentinel-2 (`COPERNICUS/S2_SR_HARMONIZED`) and Sentinel-1 (`COPERNICU
 ## Team
 
 Team **dot**, Vishwakarma Institute of Technology, Pune.
+
+## Demo numbers
+
+Data: simulated scenario, synthetic claims.
+
+| Claim | Parcel | Present | Uncertain | Missing |
+|---|---|---|---|---|
+| CLM-0001 | P1 | 9 | 1 | 0 |
+| CLM-0002 | P2 | 4 | 2 | 4 |
+| CLM-0003 | P3 | 5 | 3 | 2 |
+
+| Claim preparation (one parcel, P1) | Average time |
+|---|---|
+| Manual, by hand | 1.7 hours (about 102 min) |
+| With SAKSHI (2 tries) | 2 min 5 s |
+
+Timed by our team. Satellite data was downloaded beforehand and is not part of the SAKSHI time.
+
+## Quick demo
+
+Run `python run_demo.py` and open http://127.0.0.1:8000
