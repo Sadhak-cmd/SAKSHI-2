@@ -1,4 +1,4 @@
-"""FastAPI backend for SAKSHI (SYNTHETIC flood-loss claim prototype)."""
+﻿"""FastAPI backend for SAKSHI (SYNTHETIC flood-loss claim prototype)."""
 
 import json
 import os
@@ -209,6 +209,8 @@ def api_verify_packet(claim_id: str, version: int):
 
 @app.post("/api/dev/tamper/{claim_id}")
 def api_dev_tamper(claim_id: str, version: int = 1):
+    if os.environ.get("DISABLE_TAMPER"):
+        raise HTTPException(status_code=404, detail="Not available")
     result = tamper_packet(claim_id, version)
     if not result:
         raise HTTPException(status_code=404, detail="Packet not found")
@@ -227,6 +229,23 @@ def api_packet_pdf(claim_id: str, version: Optional[int] = None):
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{claim_id}-v{label}.pdf"'},
     )
+
+
+@app.get("/api/dashboard")
+def api_dashboard():
+    """One claim per parcel, most complete evidence first. Counts only, no score."""
+    rows, seen = [], set()
+    for claim in sorted(list_claims(), key=lambda c: c["id"]):
+        if claim["parcel_id"] in seen:
+            continue
+        seen.add(claim["parcel_id"])
+        result = claim_evidence(claim)[-1]
+        row = {"parcel": claim["parcel_id"], "name": claim["farmer_label"],
+               "next": plan_gaps(result)["next_action"]}
+        for status in ("present", "uncertain", "missing"):
+            row[status] = sum(item["status"] == status for item in result["items"])
+        rows.append(row)
+    return sorted(rows, key=lambda r: (-r["present"], r["missing"]))
 
 
 @app.get("/api/map")
