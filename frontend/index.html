@@ -310,6 +310,7 @@
         <ul class="alt-list" id="next-alts"></ul>
         <div style="margin-top: 12px;">
           <button id="btn-attest-link" type="button">Create attestation link</button>
+          <button id="btn-official-link" type="button">Create official link</button>
           <button id="btn-geo" type="button">Record farmer location</button>
           <button id="btn-geo-demo" type="button">Demo: synthetic location</button>
           <div id="attest-link-box" class="notice"></div>
@@ -872,11 +873,11 @@
         saveGeotag({ lat: mean(1), lon: mean(0), accuracy_m: 10, synthetic: true });
       };
 
-      el("btn-attest-link").onclick = async () => {
+      const makeLink = async (role) => {
         if (!currentClaimId) return;
         const box = el("attest-link-box");
         try {
-          const link = await apiJson(`/api/claims/${currentClaimId}/attest-links`, { method: "POST" });
+          const link = await apiJson(`/api/claims/${currentClaimId}/attest-links?role=${role}`, { method: "POST" });
           const fullUrl = new URL(link.url, window.location.origin).href;
           const anchor = document.createElement("a");
           anchor.href = fullUrl;
@@ -885,7 +886,7 @@
           anchor.textContent = fullUrl;
           box.className = "notice show ok";
           box.replaceChildren(
-            document.createTextNode("One-time attestation link (SYNTHETIC): "),
+            document.createTextNode(`One-time ${role} link (SYNTHETIC): `),
             anchor
           );
         } catch (err) {
@@ -893,6 +894,9 @@
           box.textContent = `Could not create attestation link: ${err.message}`;
         }
       };
+
+      el("btn-attest-link").onclick = () => makeLink("neighbour");
+      el("btn-official-link").onclick = () => makeLink("official");
 
       el("btn-packet").onclick = async () => {
         if (!currentClaimId) return;

@@ -9,6 +9,7 @@ from shapely.geometry import shape
 import config
 from backend.analysis.damage import analyse_parcel
 from backend.db import get_statements
+from backend.trust.signing import official_bytes, verify
 
 
 def item(name, status, reason):
@@ -307,7 +308,15 @@ def evaluate_checklist(analysis, attestations=None, claim=None):
         items.append(_check_row(7, "At least 2 independent attestations", "missing", "No independent attestations with household and device IDs yet"))
 
     # 8. Official countersignature (official key and signature collected in Part 7)
-    items.append(_check_row(8, "Official countersignature", "missing", "No verified official countersignature recorded yet"))
+    signed = any(
+        (p := _attestation_payload(a)).get("official")
+        and verify("official", official_bytes(a.get("claim_id"), p), p["official"]["signature"])
+        for a in attestations
+    )
+    if signed:
+        items.append(_check_row(8, "Official countersignature", "present", "Signature verified (demo key, synthetic official)"))
+    else:
+        items.append(_check_row(8, "Official countersignature", "missing", "No verified official countersignature recorded yet"))
 
     # 9. Enough pure pixels
     pure_pixels = int(analysis["pure_pixels"])

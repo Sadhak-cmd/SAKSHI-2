@@ -38,6 +38,12 @@ def verify(role: str, data: bytes, sig_hex: str) -> bool:
         return False
 
 
+def official_bytes(claim_id, payload) -> bytes:
+    """The exact text the demo official key signs."""
+    body = {k: v for k, v in payload.items() if k != "official"}
+    return json.dumps([claim_id, body], sort_keys=True).encode()
+
+
 def public_hex(role: str) -> str:
     """Return the role's raw Ed25519 public key encoded as hex."""
     return _role_key(role).public_key().public_bytes_raw().hex()

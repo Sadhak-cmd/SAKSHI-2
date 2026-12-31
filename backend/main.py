@@ -25,6 +25,7 @@ from backend.db import (
     get_statements,
     list_claims,
 )
+from backend.trust.signing import official_bytes, public_hex, sign
 from backend.packet import create_packet, make_pdf, tamper_packet, verify_packet
 from backend.scoring import (
     build_analysis_context,
@@ -153,9 +154,9 @@ def api_get_claim(claim_id: str):
 
 
 @app.post("/api/claims/{claim_id}/attest-links")
-def api_create_attest_link(claim_id: str):
+def api_create_attest_link(claim_id: str, role: Literal["neighbour", "official"] = "neighbour"):
     require_claim(claim_id)
-    link = create_attest_link(claim_id)
+    link = create_attest_link(claim_id, role)
     return {**link, "url": f"/attest.html?token={link['token']}"}
 
 
@@ -183,6 +184,12 @@ def api_submit_attestation(token: str, body: AttestationPayload):
     payload = body.model_dump()
     if not payload.get("submitted_at"):
         payload["submitted_at"] = datetime.now(timezone.utc).isoformat()
+    if link["role"] == "official":
+        payload["respondent"]["relation"] = "village official"
+        payload["official"] = {
+            "signature": sign("official", official_bytes(link["claim_id"], payload)),
+            "public_key": public_hex("official"),
+        }
     return add_attestation(link["claim_id"], token, payload)
 
 
