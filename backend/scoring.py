@@ -3,6 +3,8 @@ import os
 from datetime import date, timedelta
 
 import pandas as pd
+from pyproj import Geod
+from shapely.geometry import shape
 
 import config
 from backend.analysis.damage import analyse_parcel
@@ -167,6 +169,9 @@ def build_series(pid, data, ndvi_df=None, flood=None):
     }
 
 
+GEOTAG_LIMIT_M = 500
+
+
 def data_mode_label(data_dir) -> str:
     """Map the active data folder name to a plain-language data mode label."""
     name = os.path.basename(os.path.normpath(str(data_dir)))
@@ -177,6 +182,21 @@ def data_mode_label(data_dir) -> str:
     if name.startswith("data_sim"):
         return "SIMULATED SCENARIO"
     return f"DATA ({name})"
+
+
+def _geotag_result(analysis, claim):
+    """Row 5: is the claimed location within 500 m of the parcel centre?"""
+    geo = (claim or {}).get("geotag")
+    if not geo:
+        return "missing", "No claimed geotag recorded yet"
+    lat, lon = analysis["centre"]
+    distance = Geod(ellps="WGS84").inv(lon, lat, geo["lon"], geo["lat"])[2]
+    note = " (SYNTHETIC demo location)" if geo["synthetic"] else ""
+    if geo["accuracy_m"] > GEOTAG_LIMIT_M:
+        return "uncertain", f"Location accuracy too poor ({geo['accuracy_m']:.0f} m){note}"
+    if distance > GEOTAG_LIMIT_M:
+        return "uncertain", f"Claimed location is {distance / 1000:.1f} km from the parcel centre{note}"
+    return "present", f"Claimed location is {distance:.0f} m from the parcel centre{note}"
 
 
 def build_analysis_context(pid, data):
@@ -195,6 +215,10 @@ def build_analysis_context(pid, data):
     analysis["pre_ndvi"] = None if before.empty else float(before.median())
     analysis["flooded_fraction"] = float(stats.flooded_fraction)
     analysis["area_ha"] = float(stats.area_ha)
+    with open(f"{data}/parcels.geojson") as f:
+        parcels = json.load(f)["features"]
+    centre = shape(next(p for p in parcels if p["properties"]["id"] == pid)["geometry"]).centroid
+    analysis["centre"] = (centre.y, centre.x)
     analysis["in_harvest_window"] = _overlaps_harvest(
         flood, post_start, post_end, event["harvest_window_mmdd"]
     )
@@ -257,7 +281,7 @@ def evaluate_checklist(analysis, attestations=None, claim=None):
         items.append(_check_row(4, "Timing consistent", "uncertain", f"Pre-flood difference ({pre_d:+.2f}) is outside +/- {config.TIMING_TOL:.2f}"))
 
     # 5. Parcel identity matched (geotag collected in Part 7)
-    items.append(_check_row(5, "Parcel identity matched", "missing", "No claimed geotag recorded yet"))
+    items.append(_check_row(5, "Parcel identity matched", *_geotag_result(analysis, claim)))
 
     # 6. Cultivator attested (structured answer collected in Part 7)
     cultivator_yes = sum(

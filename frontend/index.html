@@ -305,6 +305,8 @@
         <ul class="alt-list" id="next-alts"></ul>
         <div style="margin-top: 12px;">
           <button id="btn-attest-link" type="button">Create attestation link</button>
+          <button id="btn-geo" type="button">Record farmer location</button>
+          <button id="btn-geo-demo" type="button">Demo: synthetic location</button>
           <div id="attest-link-box" class="notice"></div>
         </div>
       </section>
@@ -834,6 +836,35 @@
         if (map && map.getLayer("sat-overlay-layer")) {
           map.setPaintProperty("sat-overlay-layer", "raster-opacity", parseFloat(ev.target.value));
         }
+      };
+
+      const saveGeotag = async (geo) => {
+        try {
+          await apiJson(`/api/claims/${currentClaimId}/geotag`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(geo)
+          });
+          await loadClaimDetail(currentClaimId);
+        } catch (err) {
+          setNotice(`Could not save location: ${err.message}`, "err");
+        }
+      };
+
+      el("btn-geo").onclick = () => {
+        if (!currentClaimId || !navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => saveGeotag({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy_m: pos.coords.accuracy }),
+          (err) => setNotice(`Could not get location: ${err.message}`, "err")
+        );
+      };
+
+      el("btn-geo-demo").onclick = () => {
+        if (!currentClaimId) return;
+        const parcel = mapData.parcels.features.find((f) => f.properties.id === currentParcelId);
+        const ring = parcel.geometry.coordinates[0].slice(0, -1);
+        const mean = (i) => ring.reduce((sum, p) => sum + p[i], 0) / ring.length;
+        saveGeotag({ lat: mean(1), lon: mean(0), accuracy_m: 10, synthetic: true });
       };
 
       el("btn-attest-link").onclick = async () => {

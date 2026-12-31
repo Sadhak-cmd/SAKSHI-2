@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS signed_statements
 CREATE TABLE IF NOT EXISTS claims (
     id TEXT PRIMARY KEY, parcel_id TEXT NOT NULL, farmer_label TEXT NOT NULL,
     created_at TEXT NOT NULL, packet_started_at TEXT, packet_done_at TEXT);
+CREATE TABLE IF NOT EXISTS claim_geotags (
+    claim_id TEXT PRIMARY KEY, lat REAL NOT NULL, lon REAL NOT NULL,
+    accuracy_m REAL NOT NULL, synthetic INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS attest_links (
     token TEXT PRIMARY KEY, claim_id TEXT NOT NULL, role TEXT NOT NULL,
     created_at TEXT NOT NULL, used_at TEXT);
@@ -87,7 +90,21 @@ def list_claims():
 
 def get_claim(claim_id):
     rows = _query(f"SELECT {CLAIM_COLS} FROM claims WHERE id = ?", (claim_id,))
-    return _claim_dict(rows[0]) if rows else None
+    if not rows:
+        return None
+    claim = _claim_dict(rows[0])
+    geo = _query("SELECT lat, lon, accuracy_m, synthetic FROM claim_geotags WHERE claim_id = ?", (claim_id,))
+    if geo:
+        claim["geotag"] = dict(zip(("lat", "lon", "accuracy_m", "synthetic"), geo[0]))
+    return claim
+
+
+def set_geotag(claim_id, lat, lon, accuracy_m, synthetic):
+    con = connect()
+    with con:
+        con.execute("INSERT OR REPLACE INTO claim_geotags VALUES (?, ?, ?, ?, ?)",
+                    (claim_id, lat, lon, accuracy_m, int(synthetic)))
+    con.close()
 
 
 def create_attest_link(claim_id, role="neighbour"):

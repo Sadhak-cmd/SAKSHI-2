@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from backend.analysis.damage import analyse_parcel
 from backend.db import (
+    set_geotag,
     add_attestation,
     add_statement,
     create_attest_link,
@@ -92,6 +93,20 @@ class AttestationPayload(BaseModel):
     geo: Optional[GeoInfo] = None
     device_id: str = Field(..., min_length=1)
     submitted_at: Optional[str] = None
+
+
+class Geotag(BaseModel):
+    lat: float
+    lon: float
+    accuracy_m: float
+    synthetic: bool = False
+
+
+@app.post("/api/claims/{claim_id}/geotag")
+def api_set_geotag(claim_id: str, body: Geotag):
+    require_claim(claim_id)
+    set_geotag(claim_id, **body.model_dump())
+    return {"saved": True}
 
 
 class Statement(BaseModel):
